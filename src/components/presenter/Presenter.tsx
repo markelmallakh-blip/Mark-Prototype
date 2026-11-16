@@ -150,11 +150,11 @@ export function Presenter(props: PresenterProps) {
         n: c.number,
         anchor: c.anchor,
         resolved: c.resolved,
-        // Draggable to a new spot: the team can move any pin, visitors only their own.
-        m: isAdmin || c.authorId === identity.id,
+        // Every pin can be dragged to a new spot, by the team and by visitors.
+        m: true,
       })),
     });
-  }, [send, page, commentMode, scale, activeId, trackId, draftHere, pinsVisible, pagePins, isAdmin, identity.id]);
+  }, [send, page, commentMode, scale, activeId, trackId, draftHere, pinsVisible, pagePins]);
 
   const handleKey = useRef<(key: string) => void>(() => {});
   handleKey.current = (key) => {
@@ -291,7 +291,7 @@ export function Presenter(props: PresenterProps) {
     if (!before) return;
     upsert({ ...before, anchor }); // show it in the new spot right away
     try {
-      upsert(await api<CommentThread>(`/share/${token}/comments/${id}`, { method: 'PATCH', previewKey, body: { anchor, secret: identity.secret } }));
+      upsert(await api<CommentThread>(`/share/${token}/comments/${id}`, { method: 'PATCH', previewKey, body: { anchor } }));
     } catch (e) {
       upsert(before);
       alert((e as Error).message);

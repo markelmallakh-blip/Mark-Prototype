@@ -345,11 +345,8 @@ async function route(req: Request, core: Core, hub: Hub): Promise<Response> {
         c.resolved = body.resolved;
         c.resolvedBy = c.resolved ? str(body.by, 60) || null : null;
       }
-      // Moving a pin (e.g. after the page layout changed): the author or the team only.
-      if (body.anchor !== undefined) {
-        if (!(await canModify(c.secretHash))) throw new HttpError(403, 'Only the author or the team can move this');
-        c.anchor = readAnchor(body.anchor);
-      }
+      // Moving a pin (e.g. after the page layout changed): anyone with access to the prototype.
+      if (body.anchor !== undefined) c.anchor = readAnchor(body.anchor);
       await changed(p);
       return json(toThread(c));
     }
