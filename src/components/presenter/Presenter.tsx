@@ -42,6 +42,7 @@ type BridgeMsg =
   | { type: 'ready' | 'route' | 'title'; path: string; title: string }
   | { type: 'place'; anchor: Anchor }
   | { type: 'pin'; id: string }
+  | { type: 'move'; id: string; anchor: Anchor }
   | ({ type: 'track' } & Track)
   | { type: 'key'; key: string };
 
@@ -149,9 +150,11 @@ export function Presenter(props: PresenterProps) {
         n: c.number,
         anchor: c.anchor,
         resolved: c.resolved,
+        // Draggable to a new spot: the team can move any pin, visitors only their own.
+        m: isAdmin || c.authorId === identity.id,
       })),
     });
-  }, [send, page, commentMode, scale, activeId, trackId, draftHere, pinsVisible, pagePins]);
+  }, [send, page, commentMode, scale, activeId, trackId, draftHere, pinsVisible, pagePins, isAdmin, identity.id]);
 
   const handleKey = useRef<(key: string) => void>(() => {});
   handleKey.current = (key) => {
@@ -195,6 +198,9 @@ export function Presenter(props: PresenterProps) {
       case 'pin':
         setDraft(null);
         setActiveId((id) => (id === d.id ? null : d.id));
+        break;
+      case 'move':
+        movePin(d.id, d.anchor);
         break;
       case 'track':
         setTrack({ id: d.id, x: d.x, y: d.y, visible: d.visible });
@@ -278,6 +284,18 @@ export function Presenter(props: PresenterProps) {
   async function reply(text: string, name?: string) {
     if (!active) return;
     upsert(await api<CommentThread>(`/share/${token}/comments/${active.id}/replies`, { method: 'POST', previewKey, body: { ...who(name), text } }));
+  }
+
+  async function movePin(id: string, anchor: Anchor) {
+    const before = comments.find((c) => c.id === id);
+    if (!before) return;
+    upsert({ ...before, anchor }); // show it in the new spot right away
+    try {
+      upsert(await api<CommentThread>(`/share/${token}/comments/${id}`, { method: 'PATCH', previewKey, body: { anchor, secret: identity.secret } }));
+    } catch (e) {
+      upsert(before);
+      alert((e as Error).message);
+    }
   }
 
   async function resolve(resolved: boolean) {

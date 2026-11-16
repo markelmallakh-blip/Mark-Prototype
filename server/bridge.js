@@ -82,6 +82,9 @@
     '.b:hover{transform:scale(calc(var(--k,1)*1.1))}' +
     '.pin.active .b{background:#2c2d31;color:#ffffff;transform:scale(calc(var(--k,1)*1.14))}' +
     '.pin.resolved .b{background:#e4e4e7;color:#52525b}' +
+    '.pin.movable .b{cursor:grab;touch-action:none}' +
+    '.pin.moving .b{cursor:grabbing;transition:none;transform:scale(calc(var(--k,1)*1.18));box-shadow:0 0 0 2.5px #fff,0 12px 28px rgba(0,0,0,.4)}' +
+    '.pin.moving .area{display:block}' +
     '.pin.draft .b{background:#2c2d31;color:#ffffff;font-size:18px;animation:pop .22s cubic-bezier(.2,.8,.2,1.2)}' +
     '@keyframes pop{from{transform:scale(0)}}' +
     '@media (prefers-reduced-motion:reduce){.b{transition:none;animation:none!important}}';
@@ -145,7 +148,9 @@
 
   function elementAt(x, y) {
     capture.style.pointerEvents = 'none';
+    layer.style.visibility = 'hidden'; // pins (including one being dragged) aren't hit-tested
     var el = document.elementFromPoint(x, y);
+    layer.style.visibility = '';
     capture.style.pointerEvents = '';
     if (!el || el === host) return null;
     var svg = el.closest && el.closest('svg');
@@ -216,16 +221,86 @@
     var b = document.createElement('div');
     b.className = 'b';
     el.appendChild(b);
-    ['pointerdown', 'mousedown', 'mouseup', 'touchstart'].forEach(function (t) {
+    ['mousedown', 'mouseup', 'touchstart'].forEach(function (t) {
       b.addEventListener(t, function (e) { e.stopPropagation(); });
     });
+    b.addEventListener('pointerdown', function (e) { e.stopPropagation(); pinDown(e, id, el); });
+    b.addEventListener('pointermove', pinMove);
+    b.addEventListener('pointerup', pinUp);
+    b.addEventListener('pointercancel', pinCancel);
     b.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
+      if (justMoved) return; // the click that ends a drag doesn't open the thread
       post({ type: 'pin', id: id });
     });
     layer.appendChild(el);
     return el;
+  }
+
+  // --- Moving pins: drag a pin you're allowed to move onto its new spot ---------
+
+  var pinDrag = null; // { id, el, pointerId, sx, sy (client), pos (page, at start), anchor, moved }
+  var justMoved = false;
+
+  function pinById(id) {
+    for (var i = 0; i < state.pins.length; i++) if (state.pins[i].id === id) return state.pins[i];
+    return null;
+  }
+
+  function pinDown(e, id, el) {
+    var p = pinById(id);
+    if (!p || !p.m || e.button !== 0) return;
+    var pos = resolve(p.anchor);
+    if (!pos) return;
+    pinDrag = { id: id, el: el, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, pos: pos, anchor: p.anchor, moved: false };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+
+  function dragPos(d) {
+    return { x: d.pos.x + d.dx, y: d.pos.y + d.dy, el: null };
+  }
+
+  function pinMove(e) {
+    var d = pinDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    d.dx = e.clientX - d.sx;
+    d.dy = e.clientY - d.sy;
+    if (!d.moved) {
+      if (Math.abs(d.dx) < 4 && Math.abs(d.dy) < 4) return;
+      d.moved = true;
+      d.el.classList.add('moving');
+    }
+    e.preventDefault();
+    place(d.el, dragPos(d));
+  }
+
+  function pinUp(e) {
+    var d = pinDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    pinDrag = null;
+    d.el.classList.remove('moving');
+    if (!d.moved) return;
+    justMoved = true;
+    setTimeout(function () { justMoved = false; }, 0);
+    var np = dragPos(d);
+    var a = d.anchor;
+    var anchor =
+      a.w && a.h
+        ? areaAnchor({ l: np.x, t: np.y, w: a.w, h: a.h })
+        : anchorAt(np.x - scrollX, np.y - scrollY);
+    // Keep it where it was dropped until the presenter confirms the move.
+    var p = pinById(d.id);
+    if (p) p.anchor = anchor;
+    post({ type: 'move', id: d.id, anchor: anchor });
+    schedule();
+  }
+
+  function pinCancel(e) {
+    if (!pinDrag || e.pointerId !== pinDrag.pointerId) return;
+    pinDrag.el.classList.remove('moving');
+    pinDrag = null;
+    schedule();
   }
 
   function place(el, pos) {
@@ -275,12 +350,16 @@
       var p = state.pins[i];
       var el = pinEls[p.id] || (pinEls[p.id] = makePin(p.id));
       var isArea = sizeArea(el, p.anchor);
-      var cls = 'pin' + (isArea ? ' has-area' : '') + (p.id === state.activeId ? ' active' : '') + (p.resolved ? ' resolved' : '');
+      var dragging = pinDrag && pinDrag.id === p.id && pinDrag.moved;
+      var cls = 'pin' + (isArea ? ' has-area' : '') + (p.id === state.activeId ? ' active' : '') + (p.resolved ? ' resolved' : '') +
+        (p.m ? ' movable' : '') + (dragging ? ' moving' : '');
       if (el.className !== cls) el.className = cls;
       var label = String(p.n);
       var bubble = el.querySelector('.b');
       if (bubble.textContent !== label) bubble.textContent = label;
-      var pos = resolve(p.anchor);
+      var tipText = p.m ? 'Drag to move' : '';
+      if (bubble.title !== tipText) bubble.title = tipText;
+      var pos = dragging ? dragPos(pinDrag) : resolve(p.anchor);
       place(el, pos);
       positions[p.id] = tip(pos, p.anchor);
       seen[p.id] = true;
