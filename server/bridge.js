@@ -493,6 +493,47 @@
     post({ type: 'place', anchor: anchor });
   }
 
+  // --- Top color (the phone frame paints its status bar with it) ----------------
+
+  function solid(c) {
+    var m = /rgba?\(([^)]+)\)/.exec(c || '');
+    if (!m) return null;
+    var p = m[1].split(/[\s,/]+/).filter(Boolean);
+    return p.length < 4 || parseFloat(p[3]) > 0.5 ? c : null;
+  }
+
+  function topColor() {
+    var stack = [];
+    if (layer) layer.style.visibility = 'hidden';
+    try { stack = document.elementsFromPoint(innerWidth / 2, 4); } catch (e) {}
+    if (layer) layer.style.visibility = '';
+    // Everything stacked at the top edge, front to back: the first solid background wins, unless a
+    // photo/gradient covers it first. Invisible overlays (loading bars, transparent headers) are skipped.
+    for (var i = 0; i < stack.length; i++) {
+      var el = stack[i];
+      if (el === host || el === document.documentElement) continue;
+      var cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.5) continue;
+      var c = solid(cs.backgroundColor);
+      if (c) return c;
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') break;
+      if (/^(IMG|VIDEO|CANVAS|PICTURE|SVG)$/i.test(el.tagName)) break;
+    }
+    var meta = document.querySelector('meta[name="theme-color"]:not([media]), meta[name="theme-color"]');
+    if (meta && meta.content) return meta.content;
+    return solid(getComputedStyle(document.body || document.documentElement).backgroundColor) ||
+      solid(getComputedStyle(document.documentElement).backgroundColor) || '#ffffff';
+  }
+
+  var lastColor = '';
+  function reportColor() {
+    var c = topColor();
+    if (c !== lastColor) {
+      lastColor = c;
+      post({ type: 'chrome', color: c });
+    }
+  }
+
   // --- Page / route reporting ---------------------------------------------
 
   var lastPath = null, lastTitle = null;
@@ -500,6 +541,8 @@
     lastPath = location.pathname;
     lastTitle = document.title || '';
     post({ type: type, path: lastPath, title: lastTitle });
+    lastColor = '';
+    reportColor();
   }
   function checkRoute() {
     if (location.pathname !== lastPath) {
@@ -577,7 +620,12 @@
     }
     window.addEventListener('scroll', function () { schedule(); drawDrag(); }, true);
     window.addEventListener('resize', schedule);
+    var colorTick = 0;
+    window.addEventListener('scroll', function () {
+      if (!colorTick) colorTick = setTimeout(function () { colorTick = 0; reportColor(); }, 150);
+    }, true);
     setInterval(function () {
+      reportColor();
       checkRoute();
       schedule();
     }, 800);

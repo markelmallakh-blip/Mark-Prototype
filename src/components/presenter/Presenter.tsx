@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Laptop, Lock, MessageCirclePlus, MessagesSquare, RotateCw, Smartphone } from 'lucide-react';
-import { DEVICES, type Anchor, type CommentThread, type Device, type Reply } from '../../../shared/types';
+import { DEVICES, viewportHeight, type Anchor, type CommentThread, type Device, type Reply } from '../../../shared/types';
 import { api } from '../../lib/api';
 import { cn, samePath } from '../../lib/format';
 import { useIdentity, type Viewer } from '../../lib/identity';
@@ -44,7 +44,8 @@ type BridgeMsg =
   | { type: 'pin'; id: string }
   | { type: 'move'; id: string; anchor: Anchor }
   | ({ type: 'track' } & Track)
-  | { type: 'key'; key: string };
+  | { type: 'key'; key: string }
+  | { type: 'chrome'; color: string };
 
 const STAGE_PAD = 40;
 
@@ -63,6 +64,8 @@ export function Presenter(props: PresenterProps) {
   const [allComments, setComments] = useState<CommentThread[]>([]);
   const [page, setPage] = useState<{ path: string; title: string } | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // The site's top color, for the phone's status bar.
+  const [statusColor, setStatusColor] = useState('#ffffff');
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [track, setTrack] = useState<Track | null>(null);
@@ -189,6 +192,9 @@ export function Presenter(props: PresenterProps) {
       }
       case 'title':
         setPage((p) => (p ? { ...p, title: d.title } : p));
+        break;
+      case 'chrome':
+        if (typeof d.color === 'string' && d.color.length < 80) setStatusColor(d.color);
         break;
       case 'place':
         if (!page) return;
@@ -435,7 +441,7 @@ export function Presenter(props: PresenterProps) {
           <div className="flex min-h-full min-w-full items-center justify-center" style={{ padding: STAGE_PAD }}>
             <div className="relative flex-none" style={{ width: fsize.w * scale, height: fsize.h * scale }}>
               <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `scale(${scale})` }}>
-                <DeviceFrame device={device}>
+                <DeviceFrame device={device} statusColor={statusColor}>
                   <iframe
                     key={frame.key}
                     ref={iframeRef}
@@ -451,7 +457,7 @@ export function Presenter(props: PresenterProps) {
                     allow="fullscreen; autoplay"
                     referrerPolicy="no-referrer"
                     className="block border-0 bg-white"
-                    style={{ width: DEVICES[device].width, height: DEVICES[device].height }}
+                    style={{ width: DEVICES[device].width, height: viewportHeight(device) }}
                   />
                   {!loaded && (
                     <div className="absolute inset-0 grid place-items-center bg-neutral-50">

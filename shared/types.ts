@@ -5,6 +5,12 @@ export const DEVICES: Record<Device, { label: string; width: number; height: num
   mobile: { label: 'Mobile', width: 430, height: 932 },
 };
 
+/** iPhone status bar (time, Dynamic Island, battery) above the site, like a real phone; the site gets the rest of the screen. */
+export const STATUS_BAR = 59;
+
+/** Height of the site's viewport inside the device screen. */
+export const viewportHeight = (device: Device) => DEVICES[device].height - (device === 'mobile' ? STATUS_BAR : 0);
+
 /** Where a comment sits on the page: an element + offset, with raw page coordinates as fallback. */
 export interface Anchor {
   x: number;
