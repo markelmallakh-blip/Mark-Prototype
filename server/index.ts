@@ -9,6 +9,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { handleApi, lookupTarget } from './core/api.ts';
 import { Hub } from './core/hub.ts';
 import { handleProxy } from './core/proxy.ts';
+import { generateVapidKeys, type VapidKeys } from './core/push.ts';
 import type { Core, Data, Project } from './core/types.ts';
 import { ADMIN_EMAILS, ADMIN_PASSWORD, GOOGLE_CLIENT_ID, DATA_FILE, PORT, PROXY_ORIGIN, PROXY_PORT, SESSION_SECRET } from './config.ts';
 
@@ -17,9 +18,22 @@ function load(): Data {
     const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     // Projects saved before comments existed have no comment counter yet.
     const projects = (d.projects ?? []).map((p: Project) => ({ ...p, nextNumber: p.nextNumber ?? 1 }));
-    return { projects, comments: d.comments ?? [] };
+    return { projects, comments: d.comments ?? [], push: d.push ?? [] };
   } catch {
-    return { projects: [], comments: [] };
+    return { projects: [], comments: [], push: [] };
+  }
+}
+
+/** Web Push keys live next to the data file, created on first run. */
+async function loadVapid(): Promise<VapidKeys> {
+  const file = path.join(path.dirname(DATA_FILE), 'vapid.json');
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    const keys = await generateVapidKeys();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(keys), { mode: 0o600 });
+    return keys;
   }
 }
 
@@ -39,6 +53,8 @@ const core: Core = {
   requirePassword: false,
   googleClientId: GOOGLE_CLIENT_ID,
   adminEmails: ADMIN_EMAILS,
+  vapid: await loadVapid(),
+  background: (task) => void task.catch((err) => console.error(err)),
   proxyOrigin: (req) => {
     const u = new URL(req.url);
     return PROXY_ORIGIN || `${u.protocol}//${u.hostname}:${PROXY_PORT}`;

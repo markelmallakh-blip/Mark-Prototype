@@ -8,6 +8,7 @@ import { handleApi, lookupTarget } from '../server/core/api.ts';
 import { randomId } from '../server/core/crypto.ts';
 import { Hub } from '../server/core/hub.ts';
 import { handleProxy } from '../server/core/proxy.ts';
+import { generateVapidKeys, type PushSubscriptionRecord, type VapidKeys } from '../server/core/push.ts';
 import type { Core, Data, Project, ProxyTarget, StoredComment } from '../server/core/types.ts';
 
 export interface Env {
@@ -73,10 +74,16 @@ export class Store extends DurableObject<Env> {
         secret = randomId(32);
         await storage.put('secret', secret);
       }
+      let vapid = await storage.get<VapidKeys>('vapid');
+      if (!vapid) {
+        vapid = await generateVapidKeys();
+        await storage.put('vapid', vapid);
+      }
       // Projects saved before comments existed have no comment counter yet.
       const projects = ((await storage.get<Project[]>('projects')) ?? []).map((p) => ({ ...p, nextNumber: p.nextNumber ?? 1 }));
       const byProject = await storage.get<StoredComment[]>(projects.map((p) => `c:${p.id}`));
-      const data: Data = { projects, comments: [...byProject.values()].flat() };
+      const push = (await storage.get<PushSubscriptionRecord[]>('push')) ?? [];
+      const data: Data = { projects, comments: [...byProject.values()].flat(), push };
 
       this.core = {
         data,
@@ -85,9 +92,12 @@ export class Store extends DurableObject<Env> {
         requirePassword: env.ALLOW_NO_PASSWORD !== '1',
         googleClientId: env.GOOGLE_CLIENT_ID ?? '',
         adminEmails: emailList(env.ADMIN_EMAILS),
+        vapid,
+        background: (task) => ctx.waitUntil(task.catch((err) => console.error(err))),
         proxyOrigin: () => env.PREVIEW_ORIGIN,
         persist: async (projectId) => {
           await storage.put('projects', this.core.data.projects);
+          await storage.put('push', this.core.data.push);
           const ids = projectId ? [projectId] : this.core.data.projects.map((p) => p.id);
           for (const id of ids) {
             const cs = this.core.data.comments.filter((c) => c.projectId === id);

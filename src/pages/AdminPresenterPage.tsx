@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Copy, EyeOff, Link2, RefreshCw, Settings, Trash2 } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Copy, EyeOff, Link2, RefreshCw, Settings, Trash2 } from 'lucide-react';
 import type { AppConfig, Device, ProjectAdmin } from '../../shared/types';
 import { DeviceLock, DevicePicker } from '../components/DevicePicker';
 import { IconButton, Presenter } from '../components/presenter/Presenter';
 import { Button, Field, Input, Spinner, Switch } from '../components/ui';
 import { api } from '../lib/api';
 import { cn } from '../lib/format';
+import { usePushNotifications } from '../lib/push';
 import { shareUrl } from '../lib/runtime';
 
 export function AdminPresenterPage({ config }: { config: AppConfig }) {
@@ -228,6 +229,7 @@ function SettingsDrawer({ project, update, onClose, onDeleted }: {
             {msg.text}
           </p>
         )}
+        <NotificationSettings project={project} update={update} />
         <div className="border-t pt-5">
           <h4 className="text-[13px] font-semibold">Delete prototype</h4>
           <p className="mt-0.5 text-xs text-muted-foreground">Removes the share link and every comment.</p>
@@ -242,6 +244,55 @@ function SettingsDrawer({ project, update, onClose, onDeleted }: {
           {busy ? <Spinner /> : 'Save changes'}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Per-project switch for comment notifications (saved right away), plus this device's status. */
+function NotificationSettings({ project, update }: {
+  project: ProjectAdmin;
+  update: (p: Partial<ProjectAdmin>) => Promise<ProjectAdmin>;
+}) {
+  const device = usePushNotifications();
+  const [notify, setNotify] = useState(project.notify);
+  const [failed, setFailed] = useState('');
+
+  async function toggle(v: boolean) {
+    setNotify(v);
+    setFailed('');
+    try {
+      await update({ notify: v });
+    } catch (e) {
+      setNotify(!v);
+      setFailed((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="border-t pt-5">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h4 className="text-[13px] font-semibold">Comment notifications</h4>
+          <p className="mt-0.5 text-xs text-muted-foreground">Notify me about new comments and replies on this prototype.</p>
+        </div>
+        <Switch checked={notify} onChange={toggle} label="Comment notifications" />
+      </div>
+      {failed && <p className="mt-2 text-xs text-destructive">{failed}</p>}
+      {notify && device.state === 'off' && (
+        <div className="mt-3 rounded-lg bg-muted px-3 py-2.5 text-xs text-muted-foreground">
+          Notifications aren’t on for this device yet.
+          <Button size="sm" variant="brand" className="mt-2 flex" onClick={device.enable}>
+            <Bell className="size-3.5" /> Turn on for this device
+          </Button>
+          {device.error && <p className="mt-2 text-destructive">{device.error}</p>}
+        </div>
+      )}
+      {notify && device.state === 'blocked' && (
+        <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2.5 text-xs text-amber-600">
+          This browser is blocking notifications for this site. Allow them in the browser’s site settings, then reload.
+        </p>
+      )}
+      {notify && device.state === 'on' && <p className="mt-2 text-xs text-emerald-600">On for this device.</p>}
     </div>
   );
 }

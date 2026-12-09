@@ -23,6 +23,7 @@ With no `ADMIN_PASSWORD` set, admin sign-in is skipped (local dev only). Copy `.
 | `/p/:token` | What the client opens: the device mockup, a Desktop/Mobile switch, the comment tool (`C`) and the comments column. Visitors enter their name once; no URL anywhere, no sign-in. |
 | `server/core/proxy.ts` | The **masked preview origin**. The iframe loads this origin, which forwards requests to the real site and rewrites its host, so the browser only ever sees the preview host. |
 | `server/bridge.js` | Injected into every previewed page. Draws comment pins *inside* the page (so they stay on their spot while scrolling), captures clicks and area drags in comment mode, reports the current page, and keeps links inside the prototype. |
+| Notifications | **Turn on notifications** (dashboard header) subscribes this browser with Web Push, so every new comment or reply from a visitor shows up in macOS Notification Center, even with the tab closed. Each prototype's **Settings → Comment notifications** switches it off for that prototype. Comments you post as the team don't notify. (`server/core/push.ts`, `public/sw.js`) |
 | `server/core/api.ts` | Projects (admin only; the only responses that include the URL), and share info + comments (public by token, live updates over SSE). Anyone with the link can drag any pin to a new spot; visitors can delete only their own comments; admins can delete any and comment as "team". |
 
 ### How the link stays hidden

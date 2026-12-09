@@ -2,6 +2,7 @@ import type { Anchor, CommentThread, Device, ProjectAdmin, ProjectPublic, Role }
 import { checkPreviewKey, isAdmin, issueAdminToken, previewKeyFor } from './auth.ts';
 import { randomId, safeEqual, sha256Hex } from './crypto.ts';
 import { verifyGoogleIdToken } from './google.ts';
+import { sendPush, type PushMessage } from './push.ts';
 import type { Hub } from './hub.ts';
 import type { Core, Project, ProxyTarget, StoredComment } from './types.ts';
 
@@ -98,6 +99,12 @@ export async function lookupTarget(core: Core, value: string): Promise<ProxyTarg
   return p ? { targetOrigin: p.targetOrigin, startPath: p.startPath } : null;
 }
 
+/** VAPID contact: the app's own https origin (push services reject anything but https: or mailto:). */
+const pushSubject = (req: Request) => {
+  const origin = new URL(req.url).origin;
+  return origin.startsWith('https:') ? origin : 'https://localhost';
+};
+
 /** Handles every /api/* request. */
 export async function handleApi(req: Request, core: Core, hub: Hub): Promise<Response> {
   try {
@@ -133,7 +140,7 @@ async function route(req: Request, core: Core, hub: Hub): Promise<Response> {
 
   const toAdmin = async (p: Project): Promise<ProjectAdmin> => {
     const { nextNumber: _n, ...rest } = p;
-    return { ...rest, lockDevice: !!p.lockDevice, ...counts(p.id), previewKey: await previewKeyFor(core, p.shareToken) };
+    return { ...rest, lockDevice: !!p.lockDevice, notify: p.notify !== false, ...counts(p.id), previewKey: await previewKeyFor(core, p.shareToken) };
   };
   const threads = (projectId: string) => data.comments.filter((c) => c.projectId === projectId).map(toThread);
   const toPublic = (p: Project): ProjectPublic => ({ name: p.name, device: p.device, lockDevice: !!p.lockDevice });
@@ -170,6 +177,53 @@ async function route(req: Request, core: Core, hub: Hub): Promise<Response> {
     await core.persist(p.id);
     hub.send(p.id, `event: comments\ndata: ${JSON.stringify(threads(p.id))}\n\n`);
   };
+
+  /** Notify the admin's devices in the background; comments posted by the team itself don't ring. */
+  const ping = (p: Project, who: { author: string; role: Role }, msg: Omit<PushMessage, 'url'>) => {
+    if (p.notify === false || who.role === 'team' || !data.push.length) return;
+    core.background(
+      sendPush(data.push, { ...msg, url: `/prototype/${p.id}` }, core.vapid, pushSubject(req)).then(async (gone) => {
+        if (!gone.length) return;
+        data.push = data.push.filter((s) => !gone.includes(s.endpoint));
+        await core.persist();
+      }),
+    );
+  };
+
+  // --- Notifications (admin devices) ------------------------------------------------
+
+  if (path === '/push/key') {
+    await requireAdmin();
+    return json({ publicKey: core.vapid.publicKey });
+  }
+  if (path === '/push/subscribe' && method === 'POST') {
+    await requireAdmin();
+    const keys = (body.keys ?? {}) as Record<string, unknown>;
+    const endpoint = str(body.endpoint, 1000);
+    const p256dh = str(keys.p256dh, 200);
+    const auth = str(keys.auth, 100);
+    if (!/^https:\/\//.test(endpoint) || !p256dh || !auth) throw new HttpError(400, 'That notification subscription isn’t valid');
+    data.push = data.push.filter((s) => s.endpoint !== endpoint);
+    data.push.push({ endpoint, p256dh, auth, createdAt: now() });
+    await core.persist();
+    return json({ ok: true });
+  }
+  if (path === '/push/unsubscribe' && method === 'POST') {
+    // The endpoint itself is an unguessable capability: no admin check, so signing out can still clean up.
+    const endpoint = str(body.endpoint, 1000);
+    data.push = data.push.filter((s) => s.endpoint !== endpoint);
+    await core.persist();
+    return json({ ok: true });
+  }
+  if (path === '/push/test' && method === 'POST') {
+    await requireAdmin();
+    const endpoint = str(body.endpoint, 1000);
+    const subs = data.push.filter((s) => s.endpoint === endpoint);
+    if (!subs.length) throw new HttpError(404, 'Notifications aren’t on for this browser');
+    const msg = { title: 'Notifications are on', body: 'You’ll get one like this for every new comment.', url: '/prototype', tag: 'test' };
+    await sendPush(subs, msg, core.vapid, pushSubject(req));
+    return json({ ok: true });
+  }
 
   // --- Session ---------------------------------------------------------------
 
@@ -242,6 +296,7 @@ async function route(req: Request, core: Core, hub: Hub): Promise<Response> {
       if (isDevice(body.device)) p.device = body.device;
       if (typeof body.shareEnabled === 'boolean') p.shareEnabled = body.shareEnabled;
       if (typeof body.lockDevice === 'boolean') p.lockDevice = body.lockDevice;
+      if (typeof body.notify === 'boolean') p.notify = body.notify;
       let reachable: boolean | undefined;
       if (body.url !== undefined && str(body.url, 2000) !== p.url) {
         const t = await resolveTarget(body.url);
@@ -313,6 +368,7 @@ async function route(req: Request, core: Core, hub: Hub): Promise<Response> {
     };
     data.comments.push(c);
     await changed(p);
+    ping(p, c, { title: `${c.author} commented on ${p.name}`, body: `#${c.number} · ${c.text}`, tag: `c-${c.id}` });
     return json(toThread(c), 201);
   }
 
@@ -321,8 +377,10 @@ async function route(req: Request, core: Core, hub: Hub): Promise<Response> {
     const c = findComment(p, r[2]);
     const text = str(body.text, 4000);
     if (!text) throw new HttpError(400, 'Write a reply first');
-    c.replies.push({ id: randomId(8), ...(await author()), text, createdAt: now() });
+    const reply = { id: randomId(8), ...(await author()), text, createdAt: now() };
+    c.replies.push(reply);
     await changed(p);
+    ping(p, reply, { title: `${reply.author} replied on ${p.name}`, body: `#${c.number} · ${text}`, tag: `c-${c.id}` });
     return json(toThread(c), 201);
   }
 

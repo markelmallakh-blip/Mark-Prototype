@@ -64,6 +64,8 @@ export interface ProjectAdmin {
   shareEnabled: boolean;
   /** Viewers only get `device`; the Desktop/Mobile switch is hidden from them. */
   lockDevice: boolean;
+  /** Notify the admin's devices about new comments and replies. */
+  notify: boolean;
   createdAt: string;
   updatedAt: string;
   openComments: number;

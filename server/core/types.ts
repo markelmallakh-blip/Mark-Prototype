@@ -1,4 +1,5 @@
 import type { CommentThread, Device } from '../../shared/types.ts';
+import type { PushSubscriptionRecord, VapidKeys } from './push.ts';
 
 export interface Project {
   id: string;
@@ -10,6 +11,8 @@ export interface Project {
   shareToken: string;
   shareEnabled: boolean;
   lockDevice?: boolean;
+  /** Push a notification to the admin for new comments. Missing means on. */
+  notify?: boolean;
   createdAt: string;
   updatedAt: string;
   nextNumber: number;
@@ -35,6 +38,8 @@ export interface StoredComment extends Omit<CommentThread, 'replies'> {
 export interface Data {
   projects: Project[];
   comments: StoredComment[];
+  /** Admin browsers that receive comment notifications. */
+  push: PushSubscriptionRecord[];
 }
 
 /** What a runtime (Node dev server or Cloudflare Durable Object) provides to the API. */
@@ -51,6 +56,10 @@ export interface Core {
   googleClientId: string;
   /** Google emails allowed into the admin area (lower-case). */
   adminEmails: string[];
+  /** Web Push signing keys, generated once per installation. */
+  vapid: VapidKeys;
+  /** Keeps work (sending notifications) running after the response is sent. */
+  background(task: Promise<unknown>): void;
   /** Origin of the masked preview host, as seen from this request. */
   proxyOrigin(req: Request): string;
 }
