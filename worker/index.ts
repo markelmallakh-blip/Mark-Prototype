@@ -12,7 +12,7 @@ import { generateVapidKeys, type PushSubscriptionRecord, type VapidKeys } from '
 import type { Core, Data, Project, ProxyTarget, StoredComment } from '../server/core/types.ts';
 
 export interface Env {
-  STORE: DurableObjectNamespace<Store>;
+  STORE: DurableObjectNamespace<AppStore>;
   ASSETS: Fetcher;
   PREVIEW_ORIGIN: string;
   /** Set with `wrangler secret put ADMIN_PASSWORD`. */
@@ -61,9 +61,11 @@ export default {
  * All projects and comments live in one Durable Object: a single consistent copy that also
  * holds the live-update streams. Projects are one key; each project's comments are their own key.
  */
-export class Store extends DurableObject<Env> {
+export class AppStore extends DurableObject<Env> {
   private core!: Core;
   private hub = new Hub();
+  /** When this instance started: shows whether a deploy restarted it. */
+  private started = new Date().toISOString();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -115,6 +117,8 @@ export class Store extends DurableObject<Env> {
     if (url.pathname === '/__lookup') {
       return Response.json(await lookupTarget(this.core, url.searchParams.get('v') ?? ''));
     }
-    return handleApi(req, this.core, this.hub);
+    const res = await handleApi(req, this.core, this.hub);
+    res.headers.set('x-store-started', this.started);
+    return res;
   }
 }
