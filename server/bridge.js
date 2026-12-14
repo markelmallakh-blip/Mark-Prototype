@@ -193,21 +193,36 @@
     return a;
   }
 
-  /** Page coordinates for an anchor; null when its element exists but is hidden (e.g. closed menu). */
+  /** Page coordinates for an anchor (its stored spot when the element is hidden, e.g. a closed menu), kept on the page. */
   function resolve(a) {
     if (a.selector) {
       var el = query(a.selector);
       if (el) {
         var r = el.getBoundingClientRect();
-        if (!r.width && !r.height) return null;
-        return {
+        if (!r.width && !r.height) return fit({ x: a.x, y: a.y, el: null }, a);
+        return fit({
           x: r.left + scrollX + Math.min(a.ox, r.width),
           y: r.top + scrollY + Math.min(a.oy, r.height),
           el: el,
-        };
+        }, a);
       }
     }
-    return { x: a.x, y: a.y, el: null };
+    return fit({ x: a.x, y: a.y, el: null }, a);
+  }
+
+  /**
+   * Keeps a pin inside the visible page, so a pin whose spot ended up off the edge (layout changed,
+   * dropped outside) still shows and can be grabbed and dragged back.
+   */
+  function fit(pos, a) {
+    var de = document.documentElement;
+    var bw = 40 * (k || 1), bh = 34 * (k || 1); // bubble size on the page, plus its white ring
+    var w = a.w || 0;
+    var maxX = scrollX + de.clientWidth - w - bw;
+    var maxY = Math.max(de.scrollHeight, document.body ? document.body.scrollHeight : 0, innerHeight) - 4;
+    pos.x = Math.min(Math.max(pos.x, scrollX + 2), Math.max(scrollX + 2, maxX));
+    pos.y = Math.max(bh, Math.min(pos.y, maxY));
+    return pos;
   }
 
   // --- Rendering -----------------------------------------------------------
@@ -258,7 +273,7 @@
   }
 
   function dragPos(d) {
-    return { x: d.pos.x + d.dx, y: d.pos.y + d.dy, el: null };
+    return fit({ x: d.pos.x + d.dx, y: d.pos.y + d.dy, el: null }, d.anchor);
   }
 
   function pinMove(e) {

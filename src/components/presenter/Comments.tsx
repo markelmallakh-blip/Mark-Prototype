@@ -248,7 +248,7 @@ function Message({ name, seed, team, at, text, onDelete }: { name: string; seed:
 
 export type Scope = 'page' | 'all';
 
-export function CommentsPanel({ comments, currentPath, device, scope, setScope, showResolved, setShowResolved, activeId, onSelect, onClose, onStartComment }: {
+export function CommentsPanel({ comments, currentPath, device, scope, setScope, showResolved, setShowResolved, activeId, onSelect, onResolve, onDelete, canDelete, onClose, onStartComment }: {
   comments: CommentThread[];
   currentPath: string | null;
   device: CommentThread['device'];
@@ -258,6 +258,10 @@ export function CommentsPanel({ comments, currentPath, device, scope, setScope, 
   setShowResolved: (v: boolean) => void;
   activeId: string | null;
   onSelect: (c: CommentThread) => void;
+  /** Resolve/delete straight from the list: works even when the pin can't be reached on the page. */
+  onResolve: (c: CommentThread, resolved: boolean) => void;
+  onDelete: (c: CommentThread) => void;
+  canDelete: (c: CommentThread) => boolean;
   onClose: () => void;
   onStartComment: () => void;
 }) {
@@ -310,7 +314,27 @@ export function CommentsPanel({ comments, currentPath, device, scope, setScope, 
         {list.map((c) => {
           const DeviceIcon = c.device === 'desktop' ? Laptop : Smartphone;
           return (
-            <li key={c.id}>
+            <li key={c.id} className="group/item relative">
+              <span className="absolute right-2 top-2 z-10 flex gap-0.5 rounded-md bg-panel opacity-0 shadow-sm ring-1 ring-line transition-opacity focus-within:opacity-100 group-hover/item:opacity-100 max-md:opacity-100">
+                <button
+                  onClick={() => onResolve(c, !c.resolved)}
+                  aria-label={c.resolved ? `Reopen comment ${c.number}` : `Resolve comment ${c.number}`}
+                  title={c.resolved ? 'Reopen' : 'Resolve'}
+                  className={cn('grid size-7 place-items-center rounded-md hover:bg-white/10', c.resolved ? 'text-emerald-400' : 'text-white/60 hover:text-white')}
+                >
+                  {c.resolved ? <CircleCheck className="size-3.5" /> : <Check className="size-3.5" />}
+                </button>
+                {canDelete(c) && (
+                  <button
+                    onClick={() => onDelete(c)}
+                    aria-label={`Delete comment ${c.number}`}
+                    title="Delete"
+                    className="grid size-7 place-items-center rounded-md text-white/60 hover:bg-red-500/15 hover:text-red-400"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                )}
+              </span>
               <button
                 onClick={() => onSelect(c)}
                 className={cn(

@@ -304,18 +304,27 @@ export function Presenter(props: PresenterProps) {
     }
   }
 
-  async function resolve(resolved: boolean) {
-    if (!active) return;
-    upsert(await api<CommentThread>(`/share/${token}/comments/${active.id}`, { method: 'PATCH', previewKey, body: { resolved, by: identity.name } }));
-    if (resolved && !showResolved) setActiveId(null);
+  async function resolveThread(c: CommentThread, resolved: boolean) {
+    try {
+      upsert(await api<CommentThread>(`/share/${token}/comments/${c.id}`, { method: 'PATCH', previewKey, body: { resolved, by: identity.name } }));
+      if (resolved && !showResolved && c.id === activeId) setActiveId(null);
+    } catch (e) {
+      alert((e as Error).message);
+    }
   }
 
-  async function remove() {
-    if (!active || !confirm('Delete this comment thread?')) return;
-    await api(`/share/${token}/comments/${active.id}`, { method: 'DELETE', previewKey, body: { secret: identity.secret } });
-    setComments((cs) => cs.filter((c) => c.id !== active.id));
-    setActiveId(null);
+  async function removeThread(c: CommentThread) {
+    if (!confirm(`Delete comment #${c.number} and its replies?`)) return;
+    try {
+      await api(`/share/${token}/comments/${c.id}`, { method: 'DELETE', previewKey, body: { secret: identity.secret } });
+      setComments((cs) => cs.filter((x) => x.id !== c.id));
+      if (c.id === activeId) setActiveId(null);
+    } catch (e) {
+      alert((e as Error).message);
+    }
   }
+
+  const canDelete = (c: CommentThread) => isAdmin || c.authorId === identity.id;
 
   async function removeReply(r: Reply) {
     if (!active) return;
@@ -500,6 +509,9 @@ export function Presenter(props: PresenterProps) {
               setShowResolved={setShowResolved}
               activeId={activeId}
               onSelect={focusComment}
+              onResolve={resolveThread}
+              onDelete={removeThread}
+              canDelete={canDelete}
               onClose={() => setPanelOpen(false)}
               onStartComment={() => setCommentMode(true)}
             />
@@ -519,8 +531,8 @@ export function Presenter(props: PresenterProps) {
           isAdmin={isAdmin}
           needsName={needsName}
           onReply={reply}
-          onResolve={resolve}
-          onDelete={remove}
+          onResolve={(v) => active && resolveThread(active, v)}
+          onDelete={() => active && removeThread(active)}
           onDeleteReply={removeReply}
           onClose={() => setActiveId(null)}
         />
