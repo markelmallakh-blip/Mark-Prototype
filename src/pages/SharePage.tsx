@@ -6,7 +6,7 @@ import { BrandMark } from '../components/BrandMark';
 import { Avatar } from '../components/presenter/Comments';
 import { Presenter } from '../components/presenter/Presenter';
 import { Dialog, Spinner } from '../components/ui';
-import { api } from '../lib/api';
+import { adminToken, api } from '../lib/api';
 import { useConfig } from '../lib/config';
 import { useIdentity } from '../lib/identity';
 
@@ -18,6 +18,12 @@ export function SharePage() {
   const [project, setProject] = useState<ProjectPublic | null>(null);
   const [error, setError] = useState('');
   const [renaming, setRenaming] = useState(false);
+  // The admin opening their own share link keeps team powers (resolving comments).
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    if (adminToken.get()) api('/admin/me').then(() => setIsAdmin(true), () => {});
+  }, []);
 
   useEffect(() => {
     api<ProjectPublic>(`/share/${token}`).then(setProject, (e: Error) => setError(e.message));
@@ -48,7 +54,7 @@ export function SharePage() {
       <Presenter
         token={token}
         proxyOrigin={config.proxyOrigin}
-        isAdmin={false}
+        isAdmin={isAdmin}
         viewer={viewer}
         name={project.name}
         defaultDevice={project.device}

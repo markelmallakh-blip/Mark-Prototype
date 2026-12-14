@@ -511,6 +511,7 @@ export function Presenter(props: PresenterProps) {
               onSelect={focusComment}
               onResolve={resolveThread}
               onDelete={removeThread}
+              canResolve={isAdmin}
               canDelete={canDelete}
               onClose={() => setPanelOpen(false)}
               onStartComment={() => setCommentMode(true)}

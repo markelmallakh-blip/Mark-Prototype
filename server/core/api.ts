@@ -400,6 +400,7 @@ async function route(req: Request, core: Core, hub: Hub): Promise<Response> {
     const c = findComment(p, r[2]);
     if (method === 'PATCH') {
       if (typeof body.resolved === 'boolean') {
+        if (!(await admin())) throw new HttpError(403, 'Only the team can resolve comments');
         c.resolved = body.resolved;
         c.resolvedBy = c.resolved ? str(body.by, 60) || null : null;
       }

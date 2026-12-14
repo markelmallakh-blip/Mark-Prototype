@@ -173,14 +173,16 @@ export function ThreadCard({ point, thread, myId, isAdmin, needsName, onReply, o
         <span className="text-xs font-semibold tabular-nums text-neutral-500">#{thread.number}</span>
         {thread.resolved && <span className="ml-1 rounded bg-emerald-50 px-1.5 py-px text-[10px] font-semibold text-emerald-700">Resolved</span>}
         <div className="ml-auto flex items-center">
-          <button
-            onClick={() => onResolve(!thread.resolved)}
-            aria-label={thread.resolved ? 'Reopen' : 'Resolve'}
-            title={thread.resolved ? 'Reopen' : 'Resolve'}
-            className={cn('grid size-7 place-items-center rounded-md hover:bg-neutral-100', thread.resolved ? 'text-emerald-600' : 'text-neutral-500')}
-          >
-            {thread.resolved ? <CircleCheck className="size-4" /> : <Check className="size-4" />}
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => onResolve(!thread.resolved)}
+              aria-label={thread.resolved ? 'Reopen' : 'Resolve'}
+              title={thread.resolved ? 'Reopen' : 'Resolve'}
+              className={cn('grid size-7 place-items-center rounded-md hover:bg-neutral-100', thread.resolved ? 'text-emerald-600' : 'text-neutral-500')}
+            >
+              {thread.resolved ? <CircleCheck className="size-4" /> : <Check className="size-4" />}
+            </button>
+          )}
           {canDelete && (
             <div className="relative">
               <button onClick={() => setMenu((v) => !v)} aria-label="More" className="grid size-7 place-items-center rounded-md text-neutral-500 hover:bg-neutral-100">
@@ -248,7 +250,7 @@ function Message({ name, seed, team, at, text, onDelete }: { name: string; seed:
 
 export type Scope = 'page' | 'all';
 
-export function CommentsPanel({ comments, currentPath, device, scope, setScope, showResolved, setShowResolved, activeId, onSelect, onResolve, onDelete, canDelete, onClose, onStartComment }: {
+export function CommentsPanel({ comments, currentPath, device, scope, setScope, showResolved, setShowResolved, activeId, onSelect, onResolve, onDelete, canResolve, canDelete, onClose, onStartComment }: {
   comments: CommentThread[];
   currentPath: string | null;
   device: CommentThread['device'];
@@ -261,6 +263,8 @@ export function CommentsPanel({ comments, currentPath, device, scope, setScope, 
   /** Resolve/delete straight from the list: works even when the pin can't be reached on the page. */
   onResolve: (c: CommentThread, resolved: boolean) => void;
   onDelete: (c: CommentThread) => void;
+  /** Resolving is for the team (admins) only. */
+  canResolve: boolean;
   canDelete: (c: CommentThread) => boolean;
   onClose: () => void;
   onStartComment: () => void;
@@ -315,15 +319,18 @@ export function CommentsPanel({ comments, currentPath, device, scope, setScope, 
           const DeviceIcon = c.device === 'desktop' ? Laptop : Smartphone;
           return (
             <li key={c.id} className="group/item relative">
+              {(canResolve || canDelete(c)) && (
               <span className="absolute right-2 top-2 z-10 flex gap-0.5 rounded-md bg-panel opacity-0 shadow-sm ring-1 ring-line transition-opacity focus-within:opacity-100 group-hover/item:opacity-100 max-md:opacity-100">
-                <button
-                  onClick={() => onResolve(c, !c.resolved)}
-                  aria-label={c.resolved ? `Reopen comment ${c.number}` : `Resolve comment ${c.number}`}
-                  title={c.resolved ? 'Reopen' : 'Resolve'}
-                  className={cn('grid size-7 place-items-center rounded-md hover:bg-white/10', c.resolved ? 'text-emerald-400' : 'text-white/60 hover:text-white')}
-                >
-                  {c.resolved ? <CircleCheck className="size-3.5" /> : <Check className="size-3.5" />}
-                </button>
+                {canResolve && (
+                  <button
+                    onClick={() => onResolve(c, !c.resolved)}
+                    aria-label={c.resolved ? `Reopen comment ${c.number}` : `Resolve comment ${c.number}`}
+                    title={c.resolved ? 'Reopen' : 'Resolve'}
+                    className={cn('grid size-7 place-items-center rounded-md hover:bg-white/10', c.resolved ? 'text-emerald-400' : 'text-white/60 hover:text-white')}
+                  >
+                    {c.resolved ? <CircleCheck className="size-3.5" /> : <Check className="size-3.5" />}
+                  </button>
+                )}
                 {canDelete(c) && (
                   <button
                     onClick={() => onDelete(c)}
@@ -335,6 +342,7 @@ export function CommentsPanel({ comments, currentPath, device, scope, setScope, 
                   </button>
                 )}
               </span>
+              )}
               <button
                 onClick={() => onSelect(c)}
                 className={cn(
